@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Обработчик текста</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --bg-body: #f0f2f5;
+            --bg-card: #ffffff;
+            --text-main: #1f2937;
+            --accent: #6366f1;
+            --accent-hover: #4f46e5;
+            --border: #e5e7eb;
+            --removed-bg: #fef2f2;
+            --removed-text: #b91c1c;
+            --removed-border: #fecaca;
+            --dup-bg: #fffbeb;
+            --dup-text: #92400e;
+            --dup-border: #fde68a;
+        }
+
+        body.dark-mode {
+            --bg-body: #111827;
+            --bg-card: #1f2937;
+            --text-main: #f9fafb;
+            --accent: #818cf8;
+            --accent-hover: #6366f1;
+            --border: #374151;
+            --removed-bg: #450a0a;
+            --removed-text: #fca5a5;
+            --removed-border: #7f1d1d;
+            --dup-bg: #451a03;
+            --dup-text: #fcd34d;
+            --dup-border: #92400e;
+        }
+
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; padding: 40px 20px; max-width: 1200px; margin: auto; background-color: var(--bg-body); color: var(--text-main); transition: all 0.3s ease; }
+
+        .theme-toggle-wrapper { position: fixed; top: 20px; right: 20px; z-index: 1000; }
+        .btn-theme { background: #374151; padding: 8px 16px; font-size: 12px; }
+
+        h1 { text-align: center; margin-bottom: 40px; font-weight: 800; font-size: 2.5em; color: var(--text-main); }
+
+        /* Telegram в правом нижнем углу */
+        .telegram-footer {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            color: #6b7280;
+            text-decoration: none;
+            font-size: 0.9em;
+            z-index: 1000;
+            transition: color 0.2s;
+        }
+        .telegram-footer:hover { color: var(--accent); }
+
+        .container { display: flex; gap: 20px; align-items: flex-start; }
+        .column { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+        .card { background: var(--bg-card); padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); border: 1px solid var(--border); display: flex; flex-direction: column; height: 500px; }
+        .card-title { text-align: center; font-weight: 600; margin-bottom: 15px; font-size: 1.1em; color: var(--text-main); border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+
+        .controls-header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+        .search-row { display: flex; gap: 5px; width: 100%; margin-bottom: 10px; }
+
+        .hint-text { font-size: 0.75em; color: #6b7280; font-weight: normal; margin-left: 5px; }
+
+        textarea { width: 100%; flex-grow: 1; padding: 15px; border-radius: 8px; background: transparent; border: 1px solid var(--border); color: var(--text-main); box-sizing: border-box; resize: none; font-size: 14px; overflow-x: auto; white-space: pre; line-height: 22px; }
+        #removedContainer, #dupsContainer { width: 100%; flex-grow: 1; padding: 15px; border-radius: 8px; background: transparent; border: 1px solid var(--border); color: var(--text-main); box-sizing: border-box; font-size: 14px; overflow-y: auto; display: flex; flex-direction: column; align-items: stretch; white-space: normal; word-wrap: break-word; }
+
+        .item { padding: 8px 12px; margin-bottom: 8px; border-radius: 6px; font-size: 13px; border: 1px solid; width: 100%; box-sizing: border-box; cursor: pointer; transition: opacity 0.2s; }
+        .item:hover { opacity: 0.8; filter: brightness(0.95); }
+
+        .removed-item { background: var(--removed-bg); border-color: var(--removed-border); color: var(--removed-text); }
+        .dup-item { background: var(--dup-bg); border-color: var(--dup-border); color: var(--dup-text); }
+
+        button { padding: 10px 20px; cursor: pointer; border: none; border-radius: 8px; color: white; font-weight: 600; transition: background 0.2s, transform 0.1s; width: 100%; }
+        button:hover { filter: brightness(0.9); }
+        button:active { transform: scale(0.98); }
+
+        .scroll-btn { width: auto; background: #6b7280; padding: 5px 10px; font-size: 12px; }
+        .btn-dedup { background: #f59e0b; }
+        .btn-process { background: #6366f1; padding: 5px 10px; font-size: 12px; }
+        .btn-process:hover { background: #4f46e5; }
+
+        #searchInput { padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-body); color: var(--text-main); font-size: 12px; flex-grow: 1; min-width: 80px; }
+        #volumesContainer { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+        .btn-volume { background: #059669; width: auto; }
+        #status { text-align: center; margin-top: 20px; font-size: 0.9em; color: #6b7280; height: 1.2em; }
+
+        .card-footer { margin-top: 10px; font-size: 0.75em; color: #000000; text-align: center; font-style: normal; font-weight: normal; }
+        body.dark-mode .card-footer { color: #f9fafb; }
+
+        .page-tabs { display: flex; justify-content: center; gap: 10px; margin: -20px 0 30px; }
+        .page-tabs button { width: auto; background: #6b7280; }
+        .page-tabs button[aria-selected="true"] { background: var(--accent); }
+        .page-panel[hidden] { display: none; }
+        .formatter-page { max-width: 800px; margin: 0 auto; }
+        .formatter-page h2 { text-align: center; }
+        .formatter-page .formatter-input,
+        .formatter-page .formatter-output { height: 150px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-family: monospace; font-size: 14px; resize: vertical; white-space: pre-wrap; }
+        .formatter-page .formatter-controls { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
+        .formatter-page .formatter-controls button { width: auto; background: var(--accent); }
+        .formatter-page .formatter-controls .secondary { background: #6b7280; }
+        .formatter-page .output-label { display: block; font-weight: bold; margin: 20px 0 8px; }
+
+        @media (max-width: 800px) {
+            .container { flex-direction: column; }
+            .column { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <div class="theme-toggle-wrapper">
+        <button class="btn-theme" onclick="document.body.classList.toggle('dark-mode')">Тема</button>
+    </div>
+
+    <h1>Обработчик текста</h1>
+
+    <nav class="page-tabs" role="tablist" aria-label="Инструменты">
+        <button id="cleanerTab" type="button" role="tab" aria-selected="true" aria-controls="cleanerPage" onclick="switchPage('cleaner')">Cleaner</button>
+        <button id="formatterTab" type="button" role="tab" aria-selected="false" aria-controls="formatterPage" onclick="switchPage('formatter')">Обработчик списков</button>
+    </nav>
+
+    <a href="https://t.me/morgasm" target="_blank" class="telegram-footer">Telegram</a>
+
+    <section id="cleanerPage" class="page-panel" role="tabpanel" aria-labelledby="cleanerTab">
+    <div class="container">
+        <div class="column">
+            <div class="card">
+                <div class="card-title">Поисковые запросы</div>
+                <div class="controls-header">
+                    <button class="scroll-btn btn-dedup" onclick="removeDuplicates()">Убрать дубли</button>
+                    <button class="scroll-btn btn-process" onclick="processList()">Убрать плохие символы</button>
+                </div>
+                <div class="search-row">
+                    <input type="text" id="searchInput" placeholder="Поиск..." onkeypress="if(event.key==='Enter') searchInText()">
+                    <button class="scroll-btn" onclick="searchInText()">🔍</button>
+                    <button class="scroll-btn" onclick="scrollToEl('inputArea', 'top')">↑</button>
+                    <button class="scroll-btn" onclick="scrollToEl('inputArea', 'bottom')">↓</button>
+                </div>
+                <span style="font-size: 0.85em; margin-bottom: 5px;">Фраз: <b id="countKept">0</b> | Симв: <b id="charCount">0</b></span>
+                <textarea id="inputArea" wrap="off" oninput="updateStats()" placeholder="Вставьте список запросов..."></textarea>
+            </div>
+            <button onclick="copyResult()" style="background: var(--accent);">Скопировать «Поисковые запросы»</button>
+        </div>
+
+        <div class="column">
+            <div class="card">
+                <div class="card-title">Плохие символы</div>
+                <div class="controls-header">
+                    <span>Удаленные: <b id="countRemoved">0</b><span class="hint-text">(копируются по нажатию)</span></span>
+                    <button class="scroll-btn" onclick="scrollToEl('removedContainer', 'top')">↑</button>
+                    <button class="scroll-btn" onclick="scrollToEl('removedContainer', 'bottom')">↓</button>
+                </div>
+                <div id="removedContainer"></div>
+                <div class="card-footer">Расчет по этим фразам можно сделать в новом мастере отчетов</div>
+            </div>
+            <button onclick="copyRemoved()" style="background: #6b7280;">Скопировать «Удаленные»</button>
+        </div>
+
+        <div class="column">
+            <div class="card">
+                <div class="card-title">Дубли</div>
+                <div class="controls-header">
+                    <span>Дубли: <b id="countDups">0</b><span class="hint-text">(копируются по нажатию)</span></span>
+                    <button class="scroll-btn" onclick="scrollToEl('dupsContainer', 'top')">↑</button>
+                    <button class="scroll-btn" onclick="scrollToEl('dupsContainer', 'bottom')">↓</button>
+                </div>
+                <div id="dupsContainer"></div>
+            </div>
+            <button onclick="copyDups()" style="background: #b45309;">Скопировать «Дубли»</button>
+        </div>
+    </div>
+
+    <div id="volumesContainer"></div>
+    <div id="status"></div>
+    </section>
+
+    <section id="formatterPage" class="page-panel formatter-page" role="tabpanel" aria-labelledby="formatterTab" hidden>
+        <h2>🛠 Обработчик списков</h2>
+        <textarea id="formatInput" class="formatter-input" placeholder="Вставьте текст (столбиком, с запятыми или мусором)..."></textarea>
+        <div class="formatter-controls">
+            <button type="button" onclick="formatList('comma')">Список через запятую</button>
+            <button type="button" onclick="formatList('column')">Список столбиком</button>
+            <button type="button" onclick="formatList('plain')">Строчка без запятых</button>
+            <button type="button" class="secondary" onclick="copyFormattedResult()">Копировать результат</button>
+        </div>
+        <label class="output-label" for="formatOutput">Результат:</label>
+        <textarea id="formatOutput" class="formatter-output" readonly placeholder="Здесь появится результат..."></textarea>
+    </section>
+
+    <script>
+        function switchPage(page) {
+            const cleanerActive = page === 'cleaner';
+            document.getElementById('cleanerPage').hidden = !cleanerActive;
+            document.getElementById('formatterPage').hidden = cleanerActive;
+            document.getElementById('cleanerTab').setAttribute('aria-selected', cleanerActive);
+            document.getElementById('formatterTab').setAttribute('aria-selected', !cleanerActive);
+            document.querySelector('h1').textContent = cleanerActive ? 'Cleaner' : 'Обработчик списков';
+        }
+
+        function formatList(type) {
+            const items = document.getElementById('formatInput').value
+                .split(/[\s,]+/)
+                .filter(item => item.trim() !== '');
+            const separators = { comma: ', ', column: '\n', plain: ' ' };
+            document.getElementById('formatOutput').value = items.join(separators[type]);
+        }
+
+        function copyFormattedResult() {
+            const output = document.getElementById('formatOutput');
+            output.select();
+            document.execCommand('copy');
+            alert('Скопировано в буфер обмена!');
+        }
+
+        // JS код остается прежним
+        let removedList = [];
+        let dupsList = [];
+
+        function handleExcel(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const json = XLSX.utils.sheet_to_json(worksheet, {header: 1});
+                if (json.length === 0) return;
+                let headerRowIndex = -1;
+                let targetColIndex = -1;
+                const maxRows = Math.min(json.length, 10);
+                for (let r = 0; r < maxRows; r++) {
+                    const row = json[r];
+                    if (!row) continue;
+                    for (let c = 0; c < Math.min(row.length, 35); c++) {
+                        if (row[c] && row[c].toString().trim() === "Поисковый запрос") {
+                            headerRowIndex = r;
+                            targetColIndex = c;
+                            break;
+                        }
+                    }
+                    if (headerRowIndex !== -1) break;
+                }
+                if (headerRowIndex === -1) {
+                    alert("Не удалось найти столбец 'Поисковый запрос' в первых 10 строках.");
+                    return;
+                }
+                const results = [];
+                for (let i = headerRowIndex + 1; i < json.length; i++) {
+                    if (json[i][targetColIndex]) {
+                        results.push(json[i][targetColIndex]);
+                    }
+                }
+                document.getElementById('inputArea').value = results.join('\n');
+                updateStats();
+                document.getElementById('status').innerText = "Excel загружен!";
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function resetData() {
+            document.getElementById('inputArea').value = '';
+            document.getElementById('removedContainer').innerHTML = '';
+            document.getElementById('dupsContainer').innerHTML = '';
+            document.getElementById('volumesContainer').innerHTML = '';
+            removedList = [];
+            dupsList = [];
+            updateStats();
+            document.getElementById('countRemoved').innerText = '0';
+            document.getElementById('countDups').innerText = '0';
+            document.getElementById('status').innerText = 'Данные сброшены';
+        }
+
+        function scrollToEl(id, pos) {
+            const el = document.getElementById(id);
+            if (el) el.scrollTop = (pos === 'top') ? 0 : el.scrollHeight;
+        }
+
+        function updateStats() {
+            const area = document.getElementById('inputArea');
+            const text = area.value;
+            const phrases = text.split('\n').filter(l => l.trim() !== '');
+            document.getElementById('countKept').innerText = phrases.length;
+            document.getElementById('charCount').innerText = text.length;
+        }
+
+        function searchInText() {
+            const query = document.getElementById('searchInput').value;
+            const area = document.getElementById('inputArea');
+            if (!query) return;
+            const text = area.value;
+            const index = text.indexOf(query);
+            if (index !== -1) {
+                area.focus();
+                area.setSelectionRange(index, index + query.length);
+                requestAnimationFrame(() => {
+                    const textBefore = text.substring(0, index);
+                    const linesCount = textBefore.split('\n').length;
+                    const style = window.getComputedStyle(area);
+                    const lineHeight = parseInt(style.lineHeight) || 22;
+                    area.scrollTop = (linesCount - 1) * lineHeight;
+                    document.getElementById('status').innerText = "Найдено!";
+                });
+            } else {
+                document.getElementById('status').innerText = "Не найдено.";
+            }
+        }
+
+        function removeDuplicates() {
+            const area = document.getElementById('inputArea');
+            const lines = area.value.split('\n').map(l => l.trim()).filter(l => l !== '');
+            const dupsContainer = document.getElementById('dupsContainer');
+            dupsContainer.innerHTML = '';
+            dupsList = [];
+            const seen = new Set();
+            const uniqueLines = [];
+            lines.forEach(line => {
+                if (seen.has(line)) {
+                    dupsList.push(line);
+                } else {
+                    seen.add(line);
+                    uniqueLines.push(line);
+                }
+            });
+            dupsList.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'item dup-item';
+                div.textContent = item;
+                div.onclick = () => copyPhrase(item);
+                dupsContainer.appendChild(div);
+            });
+            area.value = uniqueLines.join('\n');
+            document.getElementById('countDups').innerText = dupsList.length;
+            updateStats();
+            document.getElementById('status').innerText = `Дубли убраны`;
+            generateVolumes(uniqueLines);
+        }
+
+        function processList() {
+            const input = document.getElementById('inputArea').value;
+            const lines = input.split('\n');
+            const removedContainer = document.getElementById('removedContainer');
+            const allowedPattern = /^[0-9a-zA-ZçÇğĞıİöÖşŞüÜәӘіІңҢғҒүҮұҰқҚөӨһҺ\u0410-\u042f\u0430-\u044f\-\+\!\[\]\ \.\"]*$/;
+            const kept = [];
+            removedList = [];
+            removedContainer.innerHTML = '';
+            lines.forEach(line => {
+                const cleanLine = line.trim();
+                if (cleanLine === '') return;
+                if (cleanLine.includes('ё') || cleanLine.includes('Ё')) {
+                    addToRemoved(cleanLine);
+                    return;
+                }
+                if (allowedPattern.test(cleanLine)) {
+                    kept.push(cleanLine);
+                } else {
+                    addToRemoved(cleanLine);
+                }
+            });
+            const resultText = kept.join('\n');
+            document.getElementById('inputArea').value = resultText;
+            updateStats();
+            document.getElementById('countRemoved').innerText = removedList.length;
+            document.getElementById('status').innerText = "Очистка завершена!";
+            generateVolumes(kept);
+        }
+
+        function copyPhrase(text) {
+            navigator.clipboard.writeText(text);
+            const shortText = text.length > 20 ? text.substring(0, 20) + '...' : text;
+            document.getElementById('status').innerText = `Скопировано: "${shortText}"`;
+        }
+
+        function generateVolumes(keptList) {
+            const MAX_CHARS = 65535;
+            const volumesContainer = document.getElementById('volumesContainer');
+            volumesContainer.innerHTML = '';
+            let volumes = [];
+            let currentVolume = [];
+            let currentLength = 0;
+            keptList.forEach(phrase => {
+                const phraseLen = phrase.length + 1;
+                if (currentLength + phraseLen > MAX_CHARS) {
+                    volumes.push(currentVolume);
+                    currentVolume = [phrase];
+                    currentLength = phraseLen;
+                } else {
+                    currentVolume.push(phrase);
+                    currentLength += phraseLen;
+                }
+            });
+            if (currentVolume.length > 0) volumes.push(currentVolume);
+            volumes.slice(0, 10).forEach((vol, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'btn-volume';
+                btn.textContent = `${index + 1} том (${vol.join('\n').length} симв.)`;
+                btn.onclick = () => {
+                    navigator.clipboard.writeText(vol.join('\n'));
+                    document.getElementById('status').innerText = `Том ${index + 1} скопирован!`;
+                };
+                volumesContainer.appendChild(btn);
+            });
+        }
+
+        function addToRemoved(text) {
+            removedList.push(text);
+            const div = document.createElement('div');
+            div.className = 'item removed-item';
+            div.textContent = text;
+            div.style.wordBreak = 'break-all';
+            div.onclick = () => copyPhrase(text);
+            document.getElementById('removedContainer').appendChild(div);
+        }
+
+        async function copyResult() {
+            await navigator.clipboard.writeText(document.getElementById('inputArea').value);
+            document.getElementById('status').innerText = "Скопировано!";
+        }
+
+        async function copyRemoved() {
+            await navigator.clipboard.writeText(removedList.join('\n'));
+            document.getElementById('status').innerText = "Удаленные скопированы!";
+        }
+
+        async function copyDups() {
+            await navigator.clipboard.writeText(dupsList.length ? dupsList.join('\n') : "");
+            document.getElementById('status').innerText = "Дубли скопированы!";
+        }
+    </script>
+</body>
+</html>
